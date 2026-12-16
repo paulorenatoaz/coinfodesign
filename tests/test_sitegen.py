@@ -56,7 +56,7 @@ def test_table_has_separate_case_selection_and_disclosure_buttons(built_site):
 def test_app_js_has_reactive_wiring(built_site):
     out, _ = built_site
     js = (out / "assets" / "app.js").read_text(encoding="utf-8")
-    for fn in ("renderAll", "renderChart", "renderScenario", "renderTable", "selectScenario", "computeRNumerator"):
+    for fn in ("renderAll", "renderChart", "renderLaboratory", "renderTable", "selectScenario", "computeRNumerator"):
         assert fn in js
 
 

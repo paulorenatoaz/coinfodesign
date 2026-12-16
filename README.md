@@ -7,9 +7,9 @@ Given CoInfoSim's already-persisted empirical test losses for every nonempty
 subset of five air-quality sensors, CoInfoDesign computes, for a training
 sample size `n` and loss tolerance `τ`, the canonical availability-success
 generating function `H_{n,τ}` and a division-free reliability formula `R`,
-then renders a single reactive report: one shared set of controls (`n`, `τ`,
-and five independent sensor-availability probabilities) drives an overview
-chart, a scenario analysis panel, and the full 40-case table together.
+then renders a reliability laboratory with univariate and multivariate modes.
+Both modes share the scenario and update the selected case, overview chart,
+and full 40-case table.
 
 **Live site:** https://paulorenatoaz.github.io/coinfodesign/
 
@@ -20,10 +20,10 @@ chart, a scenario analysis panel, and the full 40-case table together.
 - Computes the canonical generating function via a deterministic structured
   recursion ([`polynomial.py`](src/coinfodesign/polynomial.py)), cross-checked
   against a brute-force enumeration in tests.
-- The general (ungrouped) generating function is a pure function of `(n, τ)`
-  and never changes when probabilities change; only its display
-  specialization (grouping sensors with equal probability) and the numeric
-  reliability value respond to the probability controls.
+- The canonical generating function depends on the experimental scenario.
+  Availability controls change its numerical evaluation. The univariate
+  view uses one common availability. The multivariate view shows a slice
+  along one sensor and the change in reliability if each sensor is unavailable.
 - All 40 `(n, τ)` cases (`n ∈ {2,4,...,1024}`, `τ ∈ {0.02,0.05,0.10,0.20}`)
   are computed fresh on every build from the original loss tables — never
   from precomputed/golden results. The only golden fixture used is a small,

@@ -10,7 +10,7 @@ from pathlib import Path
 from string import Template
 
 from . import polynomial, render
-from .cases import Case, TAUS
+from .cases import TAUS
 from .data import (
     ARM, CLASSIFIER, LOSS_FILENAME, METADATA_FILENAME, N_VALUES, PINNED_URL_PREFIX,
     SENSOR_NAMES,
@@ -19,7 +19,7 @@ from .data import (
 REPORT = Path(__file__).with_name("report")
 DEFAULT_N = 512
 DEFAULT_TAU = "0.10"
-DEFAULT_PERCENT = 90
+DEFAULT_PERCENT = 80
 CARDINALITIES = tuple(math.comb(len(SENSOR_NAMES), k) for k in range(len(SENSOR_NAMES) + 1))
 CODE_REPO = "https://github.com/paulorenatoaz/coinfodesign"
 
@@ -82,7 +82,7 @@ def _dotplot(counts: list[int]) -> str:
 
 def _plot_coordinates(case: dict) -> tuple[float, Decimal]:
     x = 100 * N_VALUES.index(case["n_per_class"]) / (len(N_VALUES) - 1)
-    y = 100 * (1 - Decimal(case["r_at_90"]))
+    y = 100 * (1 - Decimal(case["r_initial"]))
     return x, y
 
 
@@ -117,7 +117,7 @@ def _chart(cases: dict, selected: dict) -> tuple[str, str]:
     x, y = _plot_coordinates(selected)
     chart = f"""
       <div id="chart-container" class="chart-plot" role="img"
-           aria-label="Quatro séries de confiabilidade por tamanho de treino. Ponto selecionado: {_case_label(selected)} · R = {selected['r_at_90_br']}. Consulte a tabela para os valores.">
+           aria-label="Quatro séries de confiabilidade por tamanho de treino. Ponto selecionado: {_case_label(selected)} · R = {selected['r_initial_br']}. Consulte a tabela para os valores.">
         <svg id="chart-svg" aria-hidden="true">
           <defs>{definitions}</defs>
           <svg class="plot-layer" viewBox="0 0 100 100" preserveAspectRatio="none">{grid}{"".join(paths)}</svg>
@@ -146,7 +146,7 @@ def _case_row(case: dict, selected: dict) -> str:
           <td class="numeric">{case['states']}</td>
           <td class="extra counts">{counts}</td>
           <td class="extra cellmath">{univariate}</td>
-          <td class="numeric" id="r-cell-{key}">{case['r_at_90_br']}</td>
+          <td class="numeric" id="r-cell-{key}">{case['r_initial_br']}</td>
           <td class="right"><button type="button" class="details-btn" aria-expanded="false" aria-controls="detail-{key}"
             aria-label="Detalhes do caso, {_case_label(case)}"><span aria-hidden="true">+</span></button></td>
         </tr>
@@ -210,22 +210,32 @@ def _sliders() -> str:
     )
 
 
-def generate(out_dir: Path, payload: dict, build_commit: str, computed_cases: list[Case]) -> None:
+def generate(out_dir: Path, payload: dict, build_commit: str) -> None:
     assets = out_dir / "assets"
     shutil.copytree(REPORT / "fonts", assets / "fonts")
     for filename in ("style.css", "app.js"):
         shutil.copyfile(REPORT / filename, assets / filename)
 
-    cases = {case["case_key"]: case for case in payload["cases"]}
+    p = Decimal(DEFAULT_PERCENT) / 100
+    cases = {}
+    for case in payload["cases"]:
+        initial = polynomial.equal_p_reliability(case["counts"], p)
+        cases[case["case_key"]] = dict(case, r_initial=initial, r_initial_br=render.format_percent_br(initial))
     selected = cases[_case_key(DEFAULT_N, DEFAULT_TAU)]
     chart, legend = _chart(cases, selected)
     source = payload["source"]
     source_path = PINNED_URL_PREFIX.split(f'/{source["commit"]}/')[1].rstrip("/")
+    degree = len(SENSOR_NAMES)
+    terms = []
+    for k, count in enumerate(selected["counts"]):
+        if not count:
+            continue
+        factors = []
+        for symbol, exponent in (("p", k), ("(1−p)", degree - k)):
+            if exponent:
+                factors.append(symbol if exponent == 1 else f"{symbol}<sup>{exponent}</sup>")
+        terms.append(("" if count == 1 else str(count)) + "".join(factors))
 
-    # The existing formula renderers also serve the machine-readable exports.
-    # The report alone adds line-breaking opportunities.
-    equal = render.labels_from_groups([polynomial.UNIVERSE])
-    selected_case = next(case for case in computed_cases if case.case_key == selected["case_key"])
     template = Template((REPORT / "index.html").read_text(encoding="utf-8"))
     html = template.substitute(
         case_label=_case_label(selected),
@@ -235,15 +245,13 @@ def generate(out_dir: Path, payload: dict, build_commit: str, computed_cases: li
         n_options=_options(N_VALUES, DEFAULT_N),
         tau_options=_options([f"{tau:.2f}" for tau in TAUS], DEFAULT_TAU, _tau_label),
         sliders=_sliders(),
-        reliability=selected["r_at_90_br"],
-        condition=_boolean_condition(selected["minimal_sets"]),
-        condition_note="S<sub>2</sub> sozinho basta. Sem ele, S<sub>4</sub> precisa estar disponível com pelo menos um entre S<sub>1</sub>, S<sub>3</sub> e S<sub>5</sub>.",
-        h_structured=_structured_breaks(selected["h_structured_html"]),
-        h_equal_structured=_structured_breaks(render.render_structured_html(selected_case.tree, equal)),
+        reliability=selected["r_initial_br"],
+        r_univariate="R(p) = " + _sum_breaks(" + ".join(terms) or "0"),
+        sensor_options=_options(range(1, len(SENSOR_NAMES) + 1), 2, lambda i: f"S{i} · {SENSOR_NAMES[i - 1]}"),
         h_univariate=_sum_breaks(selected["h_univariate_html"]),
         chart=chart,
         legend=legend,
-        cases_table=_cases_table(payload["cases"], selected),
+        cases_table=_cases_table(list(cases.values()), selected),
         plateau_table=_plateau_table(payload["plateau_start_n"]),
         run=escape(source["run"]),
         arm=ARM,

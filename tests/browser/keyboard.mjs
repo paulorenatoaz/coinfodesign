@@ -80,6 +80,41 @@ try {
   assert(ready, "The report did not load.");
   assert.equal(await selected(), "row-n512-tau0.10");
 
+  const reliability = () => evaluate('document.getElementById("lab-r-value").textContent');
+  const waitFor = async expected => {
+    for (let i = 0; i < 30; i++) {
+      if (await reliability() === expected) return;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    assert.equal(await reliability(), expected);
+  };
+  const multiMode = 'label:has(input[value="multi"]) span';
+  const uniMode = 'label:has(input[value="uni"]) span';
+
+  await waitFor("95,872%");
+  const initialPath = await evaluate('document.getElementById("reliability-path").getAttribute("d")');
+  await press("#shared-p", "End", "End", 35);
+  await waitFor("100,000%");
+  assert.equal(await evaluate('document.getElementById("reliability-path").getAttribute("d")'), initialPath);
+  await click(multiMode);
+  await waitFor("100,000%");
+  await click("#preset-reset");
+  await waitFor("95,872%");
+  await press("#p2", "Home", "Home", 36);
+  await waitFor("79,360%");
+  await press("#p4", "Home", "Home", 36);
+  await waitFor("0,000%");
+  await click(uniMode);
+  await waitFor("100,000%");
+  await click(multiMode);
+  await waitFor("0,000%");
+  await click("#preset-shared");
+  await waitFor("100,000%");
+  await click(uniMode);
+  await click("#preset-reset");
+  await waitFor("95,872%");
+
+  await click("#tabela summary");
   await click(choose(other));
   assert.equal(await selected(), "row-n2-tau0.10");
   await press(choose(classroom), "Enter");
@@ -106,6 +141,7 @@ try {
   }
 
   await click(disclosure(classroom));
+  await click(multiMode);
   await press("#p1", "End", "End", 35);
   assert.equal(await evaluate('document.getElementById("p1-out").textContent'), "100%");
   assert.deepEqual(await expanded(classroom), ["true", false]);
