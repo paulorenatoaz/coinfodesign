@@ -247,7 +247,6 @@ def generate(out_dir: Path, payload: dict, build_commit: str) -> None:
         sliders=_sliders(),
         reliability=selected["r_initial_br"],
         r_univariate="R(p) = " + _sum_breaks(" + ".join(terms) or "0"),
-        sensor_options=_options(range(1, len(SENSOR_NAMES) + 1), 2, lambda i: f"S{i} · {SENSOR_NAMES[i - 1]}"),
         h_univariate=_sum_breaks(selected["h_univariate_html"]),
         chart=chart,
         legend=legend,

@@ -100,8 +100,16 @@ try {
   await waitFor("100,000%");
   await click("#preset-reset");
   await waitFor("95,872%");
+  const trajectory = () => evaluate('document.getElementById("reliability-path").getAttribute("d")');
+  const before = await trajectory();
   await press("#p2", "Home", "Home", 36);
   await waitFor("79,360%");
+  const after = await trajectory();
+  assert.notEqual(after, before);
+  const points = after.slice(2).split(" L ");
+  assert.equal(points.length, 101);
+  const marker = await evaluate('[document.getElementById("lab-marker").getAttribute("cx"), document.getElementById("lab-marker").getAttribute("cy")].map(Number)');
+  assert.deepEqual(points[50].split(",").map(Number), marker.map(value => Number(value.toFixed(2))));
   await press("#p4", "Home", "Home", 36);
   await waitFor("0,000%");
   await click(uniMode);

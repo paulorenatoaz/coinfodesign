@@ -32,7 +32,7 @@ function power(factor, exponent) {
   return exponent === 1 ? factor : `${factor}<sup>${exponent}</sup>`;
 }
 
-// Division-free integer numerator over 100^5, exact in JavaScript's safe integer range.
+// Division-free sum scaled by 100^5. Integer slider values give exact products.
 function computeRNumerator(canonicalPairs, percents) {
   let total = 0;
   for (const [subset, coeff] of canonicalPairs) {
@@ -94,7 +94,6 @@ function renderChart(c, probabilitiesChanged) {
 }
 
 const shared = get("shared-p");
-const slice = get("slice-sensor");
 const modes = [...document.querySelectorAll('[name="lab-mode"]')];
 const sensorIds = sliders.map((_, index) => index + 1);
 const equalPercents = value => sliders.map(() => value);
@@ -229,13 +228,16 @@ function renderMath(c, multi, numerator) {
   if (multi) get("logic-diagram").setAttribute("aria-label", state.percents.map((p, i) => "S" + (i+1) + ": " + p + "%").join(", "));
 }
 
-function curveFor(c, multi, index) {
-  const fixed = state.percents.filter((_, i) => i !== index);
-  const key = multi ? [c.case_key, index, ...fixed].join(":") : c.case_key;
+function curveFor(c, multi) {
+  const key = multi ? [c.case_key, ...state.percents].join(":") : c.case_key;
   if (plotCache?.key === key) return plotCache;
-  const points = multi
-    ? [0, 100].map(p => [p, computeRNumerator(c.canonical, withValue(state.percents, index, p))])
-    : Array.from({length: 101}, (_, p) => [p, computeRNumerator(c.canonical, equalPercents(p))]);
+  const points = Array.from({length: 101}, (_, position) => {
+    // Two straight segments in availability space: 0 → current vector → 100.
+    const availability = multi ? state.percents.map(current =>
+      position <= 50 ? current * (position / 50) : current + (100 - current) * ((position - 50) / 50)
+    ) : equalPercents(position);
+    return [position, computeRNumerator(c.canonical, availability)];
+  });
   plotCache = {key, points};
   return plotCache;
 }
@@ -246,40 +248,43 @@ function renderCurve(c, multi, numerator) {
   if (!width) return;
   const height = width < 450 ? 214 : 250;
   const left = 43, right = width - 19, top = 17, bottom = height - 42;
-  const x = p => left + (right - left) * p / 100;
+  const x = position => left + (right - left) * position / 100;
   const y = r => bottom - (bottom - top) * r / 1e10;
-  const index = Number(slice.value) - 1;
-  const {points} = curveFor(c, multi, index);
-  const p = multi ? state.percents[index] : state.shared;
-  const geometry = plotCache.key + ":" + width;
+  const {key, points} = curveFor(c, multi);
+  const position = multi ? 50 : state.shared;
+  const geometry = key + ":" + width;
   if (geometry !== plottedGeometry) {
     plottedGeometry = geometry;
-    const ticks = [0,25,50,75,100].map(value =>
+    const ticks = [0,25,50,75,100];
+    const grid = ticks.map(value =>
       '<line class="lab-chart-grid" x1="' + left + '" x2="' + right + '" y1="' + y(value * 1e8) + '" y2="' + y(value * 1e8) + '"/>'
       + '<text x="' + (left - 6) + '" y="' + (y(value * 1e8) + 4) + '" text-anchor="end">' + value + '%</text>'
-      + '<text x="' + x(value) + '" y="' + (bottom + 18) + '" text-anchor="middle">' + value + '%</text>'
     ).join("");
-    const path = points.map(([p, result]) => [x(p).toFixed(2), y(result).toFixed(2)].join(",")).join(" L ");
-    const label = multi ? "Disponibilidade de S" + (index + 1) : "Disponibilidade comum dos sensores";
+    const xTicks = multi
+      ? [[0, "Todos a 0%", "start"], [50, "Atual", "middle"], [100, "Todos a 100%", "end"]]
+      : ticks.map(value => [value, value + "%", "middle"]);
+    const labels = xTicks.map(([value, label, align]) =>
+      '<text x="' + x(value) + '" y="' + (bottom + 18) + '" text-anchor="' + align + '">' + label + '</text>'
+    ).join("");
+    const path = points.map(([position, result]) => [x(position).toFixed(2), y(result).toFixed(2)].join(",")).join(" L ");
+    const axisLabel = multi ? "Configuração dos sensores" : "Disponibilidade comum dos sensores";
     svg.setAttribute("viewBox", "0 0 " + width + " " + height);
-    svg.innerHTML = ticks + '<path id="reliability-path" class="lab-chart-path" d="M ' + path + '"/>'
+    svg.innerHTML = grid + labels + '<path id="reliability-path" class="lab-chart-path" d="M ' + path + '"/>'
       + '<line id="lab-guide" class="lab-chart-guide"/>'
       + '<circle id="lab-marker" class="lab-chart-point" r="5"/>'
-      + '<text x="' + (left + right) / 2 + '" y="' + (height - 4) + '" text-anchor="middle">' + label + '</text>';
+      + '<text x="' + (left + right) / 2 + '" y="' + (height - 4) + '" text-anchor="middle">' + axisLabel + '</text>';
   }
   const guide = get("lab-guide");
   const marker = get("lab-marker");
-  guide.setAttribute("x1", x(p));
-  guide.setAttribute("x2", x(p));
+  guide.setAttribute("x1", x(position));
+  guide.setAttribute("x2", x(position));
   guide.setAttribute("y1", y(numerator));
   guide.setAttribute("y2", bottom);
-  marker.setAttribute("cx", x(p));
+  marker.setAttribute("cx", x(position));
   marker.setAttribute("cy", y(numerator));
-  const fixed = state.percents.map((value, i) => i === index ? "" : "S" + (i + 1) + " " + value + "%").filter(Boolean).join(", ");
-  const note = multi
-    ? "Fixos: " + fixed + ". R vai de " + percent(points[0][1]) + " a " + percent(points[1][1]) + ". "
-    : "O controle desloca o ponto sobre a curva deste cenário. ";
-  get("plot-summary").textContent = note + "Ponto atual: " + p + "% → " + percent(numerator) + ".";
+  get("plot-summary").textContent = multi
+    ? "A curva varia as cinco disponibilidades em conjunto: parte de todas a 0%, passa pelos valores dos controles e segue até todas a 100%. Configuração atual: " + percent(numerator) + " de confiabilidade."
+    : "O controle desloca o ponto sobre a curva deste cenário. Ponto atual: " + position + "% → " + percent(numerator) + ".";
 }
 
 function renderImpact(c, numerator) {
@@ -302,8 +307,8 @@ function renderLaboratory(c) {
   const numerator = weights.get(c.case_key).numerator;
   get("lab-r-value").textContent = percent(numerator);
   get("success-count").textContent = c.states + " de " + (2 ** sensorIds.length) + " configurações satisfatórias";
-  get("plot-title").textContent = multi ? "Variação de uma disponibilidade" : "Curva de confiabilidade R(p)";
-  for (const id of ["individual-controls", "slice-control", "insights", "preset-shared"]) get(id).hidden = !multi;
+  get("plot-title").textContent = multi ? "Curva de confiabilidade do sistema" : "Curva de confiabilidade R(p)";
+  for (const id of ["individual-controls", "insights", "preset-shared"]) get(id).hidden = !multi;
   get("shared-control").hidden = multi;
   renderCurve(c, multi, numerator);
   renderMath(c, multi, numerator);
@@ -400,7 +405,6 @@ function wireControls() {
     select.addEventListener("change", () => selectScenario(Number(nSelect.value), tauSelect.value));
   }
   for (const radio of modes) radio.addEventListener("change", () => setMode(radio.value));
-  slice.addEventListener("change", queueRender);
   shared.addEventListener("input", () => {
     state.shared = Number(shared.value);
     state.percents = equalPercents(state.shared);
